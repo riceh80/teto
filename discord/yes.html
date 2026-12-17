@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-kaxf85EbBoEtWwiKd3Jxo6YYtfzfZzQ/r9WVk2Y26DM='; connect-src https://ntfy.sh; base-uri 'none'; form-action 'none'">
+<title>Teto</title>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#1e1f22;color:#f2f3f5;font:1.25rem/1.5 system-ui,sans-serif;text-align:center}
+main{max-width:32rem;padding:1rem}
+small{color:#b5bac1}
+button{border:0;border-radius:.5rem;padding:.75rem 2rem;background:#5865f2;color:#fff;font:inherit;cursor:pointer}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+<p id="says">One moment…</p>
+<button id="copy" type="button" hidden>Copy</button>
+<small id="under" hidden>You can close this page and go back to Discord.</small>
+<noscript>Copy this page's address and send it to Teto on Discord, or to whoever gave you the link.</noscript>
+</main>
+<script>
+// Discord sends people here after "Authorize" or "Cancel" on its own page, with a code in the address. Nobody can do anything with that code here: it's good
+// for one time, and only for the PC that asked the question. This page leaves it in the mailbox that's named in the address, shows what comes back, and keeps nothing.
+const SAYS = new Map([
+  ["in", "You're in! The group chat is in your direct messages."],
+  ["thanks", "Thanks! The group chat opens as soon as the others have said yes too."],
+  ["no", "Okay, then not. Open the link again if you change your mind."],
+  ["other", "That was another account. Open the link again, and pick the right one on Discord's page."],
+  ["old", "That link is used up or too old. If you're not in yet, ask for a new one."],
+  ["nobody", "There's no group chat waiting for you right now."],
+  ["failed", "Discord didn't take that. Open the link again."],
+]);
+const NOTHING = "There's nothing here for you. If you wanted to get into a group chat, tap the button on Discord again.";
+const SILENT = "Teto isn't answering right now, maybe her PC is off. Tap Copy and send that to her on Discord, or to whoever gave you the link.";
+const AT = "https://ntfy.sh/", PATIENCE_MS = 20000;
+
+const says = document.getElementById("says"), copy = document.getElementById("copy"), under = document.getElementById("under");
+function show(text, done) {
+  says.textContent = text;
+  copy.hidden = done;
+  under.hidden = !done;
+}
+
+const back = new URLSearchParams(location.search), [box, question] = (back.get("state") || "").split(".");
+if (/^teto-[-\w]{24}$/.test(box) && question && (back.has("code") || back.has("error"))) {
+  const to = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join("");
+  const word = new EventSource(`${AT}teto-${to}/sse?since=all`);
+  const late = setTimeout(show, PATIENCE_MS, SILENT, false);
+  word.onmessage = (said) => {
+    word.close();
+    clearTimeout(late);
+    show(SAYS.get(JSON.parse(said.data).message) || SAYS.get("failed"), true);
+  };
+  fetch(AT + box, { method: "POST", body: `${location.search}&to=${to}`, keepalive: true })
+    .then((r) => r.ok || Promise.reject(r))
+    .catch(() => show(SILENT, false));
+  copy.onclick = () => navigator.clipboard.writeText(location.href)
+    .then(() => { copy.textContent = "Copied!"; })
+    .catch(() => { copy.textContent = "Copy the address at the top"; });
+} else show(NOTHING, true);
+</script>
+</body>
+</html>
