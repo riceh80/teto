@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-kaxf85EbBoEtWwiKd3Jxo6YYtfzfZzQ/r9WVk2Y26DM='; connect-src https://ntfy.sh; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-3cwo2yGE+s8PMjYhsD32UIwneP5Vfe7ubBLiTBkxdhM='; connect-src https://discord.com; base-uri 'none'; form-action 'none'">
 <title>Teto</title>
 <style>
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:#1e1f22;color:#f2f3f5;font:1.25rem/1.5 system-ui,sans-serif;text-align:center}
@@ -19,24 +19,20 @@ button{border:0;border-radius:.5rem;padding:.75rem 2rem;background:#5865f2;color
 <main>
 <p id="says">One moment…</p>
 <button id="copy" type="button" hidden>Copy</button>
-<small id="under" hidden>You can close this page and go back to Discord.</small>
+<small id="under" hidden>You can close this page.</small>
 <noscript>Copy this page's address and send it to Teto on Discord, or to whoever gave you the link.</noscript>
 </main>
 <script>
 // Discord sends people here after "Authorize" or "Cancel" on its own page, with a code in the address. Nobody can do anything with that code here: it's good
-// for one time, and only for the PC that asked the question. This page leaves it in the mailbox that's named in the address, shows what comes back, and keeps nothing.
-const SAYS = new Map([
-  ["in", "You're in! The group chat is in your direct messages."],
-  ["thanks", "Thanks! The group chat opens as soon as the others have said yes too."],
-  ["no", "Okay, then not. Open the link again if you change your mind."],
-  ["other", "That was another account. Open the link again, and pick the right one on Discord's page."],
-  ["old", "That link is used up or too old. If you're not in yet, ask for a new one."],
-  ["nobody", "There's no group chat waiting for you right now."],
-  ["failed", "Discord didn't take that. Open the link again."],
-]);
+// for one time, and only for the PC that asked the question. If they pressed a button in their chat with Teto for it, the address has that button's number in it,
+// which lets this page write one message there: the code is in the button under it, and Teto writes over it how it went. This page keeps nothing.
+const APP = "1580880360160501834", YES = "personalai:yes:", PATIENCE_MS = 10000;
+const DONE = "That's it! Go back to Discord, Teto tells you there how it went.";
+const FOR_TETO = "Almost there! Tap Copy, and send that to Teto on Discord.";
+const FOR_A_FRIEND = "Almost there! Tap Copy, and send that to whoever gave you the link.";
+const NO = "Okay, then not. Open the link again if you change your mind.";
+const FAILED = "Discord didn't take that. Open the link again.";
 const NOTHING = "There's nothing here for you. If you wanted to get into a group chat, tap the button on Discord again.";
-const SILENT = "Teto isn't answering right now, maybe her PC is off. Tap Copy and send that to her on Discord, or to whoever gave you the link.";
-const AT = "https://ntfy.sh/", PATIENCE_MS = 20000;
 
 const says = document.getElementById("says"), copy = document.getElementById("copy"), under = document.getElementById("under");
 function show(text, done) {
@@ -45,22 +41,21 @@ function show(text, done) {
   under.hidden = !done;
 }
 
-const back = new URLSearchParams(location.search), [box, question] = (back.get("state") || "").split(".");
-if (/^teto-[-\w]{24}$/.test(box) && question && (back.has("code") || back.has("error"))) {
-  const to = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join("");
-  const word = new EventSource(`${AT}teto-${to}/sse?since=all`);
-  const late = setTimeout(show, PATIENCE_MS, SILENT, false);
-  word.onmessage = (said) => {
-    word.close();
-    clearTimeout(late);
-    show(SAYS.get(JSON.parse(said.data).message) || SAYS.get("failed"), true);
-  };
-  fetch(AT + box, { method: "POST", body: `${location.search}&to=${to}`, keepalive: true })
-    .then((r) => r.ok || Promise.reject(r))
-    .catch(() => show(SILENT, false));
+const back = new URLSearchParams(location.search), code = back.get("code") || "";
+const [, question, pressed] = /^([-\w]{8,40})(?:\.(.{8,400}))?$/.exec(back.get("state")) || [];
+if (question && back.has("error")) show(back.get("error") === "access_denied" ? NO : FAILED, true);
+else if (question && /^[-\w]{6,60}$/.test(code)) {
   copy.onclick = () => navigator.clipboard.writeText(location.href)
     .then(() => { copy.textContent = "Copied!"; })
     .catch(() => { copy.textContent = "Copy the address at the top"; });
+  if (pressed) {
+    const button = { type: 2, style: 2, label: "Not in yet? Tap here", custom_id: `${YES}${question}:${code}` };
+    const late = setTimeout(show, PATIENCE_MS, FOR_TETO, false);
+    fetch(`https://discord.com/api/v10/webhooks/${APP}/${encodeURIComponent(pressed)}`, {
+      method: "POST", credentials: "omit", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content: "One moment…", components: [{ type: 1, components: [button] }] }),
+    }).then((r) => r.ok || Promise.reject(r)).then(() => show(DONE, true)).catch(() => show(FOR_TETO, false)).finally(() => clearTimeout(late));
+  } else show(FOR_A_FRIEND, false);
 } else show(NOTHING, true);
 </script>
 </body>
